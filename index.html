@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>多币种桌游钱包</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: #f3f4f6; color: #111827; padding-bottom: 40px; }
+    .header { background: #1f2937; color: #fff; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 10; }
+    .header h1 { margin: 0; font-size: 17px; }
+    .btn { border: none; border-radius: 6px; padding: 8px 12px; font-weight: bold; font-size: 13px; cursor: pointer; color: #fff; }
+    .btn-undo { background: #f59e0b; margin-right: 6px; }
+    .btn-set { background: #4b5563; }
+    .banner { background: #dbeafe; color: #1e40af; text-align: center; padding: 10px; font-size: 13px; font-weight: 600; }
+    .container { max-width: 600px; margin: 0 auto; padding: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .card { background: #fff; padding: 14px; border-radius: 12px; border: 2px solid transparent; box-shadow: 0 1px 3px rgba(0,0,0,0.08); cursor: pointer; }
+    .card.bank { background: #fef3c7; }
+    .card.selected { border-color: #2563eb; background: #eff6ff; }
+    .p-name { font-size: 16px; font-weight: bold; margin-bottom: 6px; }
+    .bal-line { font-size: 14px; color: #374151; margin: 2px 0; }
+    .bal-num { font-weight: 800; color: #059669; }
+    .sec-title { font-size: 15px; font-weight: bold; margin: 18px 0 8px; color: #374151; }
+    .tx-row { background: #fff; padding: 10px 12px; border-radius: 8px; margin-bottom: 6px; font-size: 13px; color: #374151; display: flex; justify-content: space-between; }
+    .tx-row.undone { opacity: 0.45; text-decoration: line-through; }
+    .modal-mask { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 50; justify-content: center; align-items: center; padding: 16px; }
+    .modal-mask.show { display: flex; }
+    .modal-box { background: #fff; width: 100%; max-width: 440px; border-radius: 14px; padding: 18px; max-height: 88vh; overflow-y: auto; }
+    .tabs { display: flex; background: #f3f4f6; border-radius: 8px; padding: 4px; margin-bottom: 12px; }
+    .tab { flex: 1; text-align: center; padding: 8px; border-radius: 6px; font-weight: bold; font-size: 14px; cursor: pointer; color: #4b5563; }
+    .tab.active { background: #2563eb; color: #fff; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
+    .chip { background: #f3f4f6; padding: 6px 12px; border-radius: 16px; font-size: 13px; cursor: pointer; border: 1px solid transparent; }
+    .chip.active { background: #dbeafe; border-color: #2563eb; color: #1d4ed8; font-weight: bold; }
+    .amt-input { width: 100%; border: 1px solid #d1d5db; border-radius: 8px; padding: 10px; font-size: 22px; font-weight: bold; text-align: center; margin: 8px 0; }
+    .preview { background: #ecfdf5; color: #047857; padding: 8px; border-radius: 8px; text-align: center; font-weight: bold; font-size: 14px; margin-bottom: 10px; }
+    .quick-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+    .q-btn { background: #e0e7ff; color: #3730a3; border: none; border-radius: 6px; padding: 8px 12px; font-weight: bold; font-size: 13px; cursor: pointer; }
+    .q-btn.neg { background: #fee2e2; color: #dc2626; }
+    .q-btn.clear { background: #e5e7eb; color: #374151; }
+    .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+    .s-input { border: 1px solid #d1d5db; border-radius: 6px; padding: 8px; font-size: 14px; width: 100%; }
+    .act-btn { flex: 1; padding: 12px; border: none; border-radius: 8px; color: #fff; font-weight: bold; font-size: 15px; cursor: pointer; }
+    .label { font-size: 12px; font-weight: bold; color: #374151; margin: 10px 0 4px; display: block; }
+    .curr-item { display: flex; align-items: center; gap: 6px; background: #f9fafb; padding: 8px; border-radius: 6px; margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+<div class="header">
+  <h1>🎲 多币种桌游钱包</h1>
+  <div>
+    <button class="btn btn-undo" onclick="undoTx()">↩ 撤销</button>
+    <button class="btn btn-set" onclick="openSettings()">⚙ 设置</button>
+  </div>
+</div>
+
+<div class="banner" id="banner">💡 点别人转账；连续点同一个玩家 2 次可进行汇率兑换</div>
+
+<div class="container">
+  <div class="grid" id="playerGrid"></div>
+  <div class="sec-title">📜 实时交易与兑换流水</div>
+  <div id="txList"></div>
+</div>
+
+<div class="modal-mask" id="actionModal">
+  <div class="modal-box">
+    <div class="tabs">
+      <div class="tab active" id="tabTransfer" onclick="switchMode('transfer')">💸 同币转账</div>
+      <div class="tab" id="tabExchange" onclick="switchMode('exchange')">🔄 汇率兑换</div>
+    </div>
+    <div style="text-align:center;font-weight:bold;font-size:16px;margin-bottom:8px;" id="modalTitle"></div>
+
+    <span class="label" id="fromCurrLabel">选择转账币种：</span>
+    <div class="chips" id="fromCurrChips"></div>
+
+    <div id="exchangeSection" style="display:none;">
+      <span class="label">选择兑换获得币种：</span>
+      <div class="chips" id="toCurrChips"></div>
+      <div class="preview" id="exchangePreview">预计获得：0</div>
+    </div>
+
+    <input type="number" step="0.0001" class="amt-input" id="amtInput" placeholder="输入金额 (最小 0.0001)" oninput="updatePreview()" />
+
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+      <span style="font-size:12px;font-weight:bold;color:#374151;" id="quickOwnerLabel">专属快捷键：</span>
+      <span style="font-size:12px;color:#2563eb;font-weight:bold;cursor:pointer;" onclick="toggleQuickEdit()">✎ 改我的快捷键</span>
+    </div>
+
+    <div id="quickEditBox" class="row" style="display:none;">
+      <input type="text" class="s-input" id="quickEditInput" placeholder="例如: -10, +50, 0.0001" />
+      <button class="btn" style="background:#10b981;white-space:nowrap;" onclick="savePlayerQuick()">保存</button>
+    </div>
+
+    <div class="quick-row" id="quickBtnsContainer"></div>
+
+    <div class="row" style="margin-top:12px;">
+      <button class="act-btn" style="background:#9ca3af;" onclick="closeActionModal()">取消</button>
+      <button class="act-btn" style="background:#16a34a;" onclick="confirmAction()">确认执行</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask" id="settingsModal">
+  <div class="modal-box">
+    <h3 style="margin:0 0 10px;text-align:center;">⚙ 币种汇率与玩家管理</h3>
+
+    <span class="label">当前币种与兑换率 (数值越大越值钱)：</span>
+    <div id="currSettingsList"></div>
+
+    <span class="label">+ 添加新币种：</span>
+    <div class="row">
+      <input type="text" class="s-input" id="newCurrName" placeholder="名称(如银币)" style="flex:1.2;" />
+      <input type="number" step="0.0001" class="s-input" id="newCurrRate" placeholder="汇率" value="10" style="flex:1;" />
+      <input type="number" step="0.0001" class="s-input" id="newCurrInit" placeholder="初始" value="0" style="flex:1;" />
+      <button class="btn" style="background:#10b981;" onclick="addCurrency()">加</button>
+    </div>
+
+    <span class="label">+ 添加新玩家：</span>
+    <div class="row">
+      <input type="text" class="s-input" id="newPlayerName" placeholder="输入玩家名字" />
+      <button class="btn" style="background:#10b981;white-space:nowrap;" onclick="addPlayer()">加</button>
+    </div>
+
+    <span class="label">管理现有玩家：</span>
+    <div id="playerManageList"></div>
+
+    <button class="act-btn" style="background:#fee2e2;color:#dc2626;width:100%;margin-top:10px;" onclick="resetGame()">🔄 重置所有余额与流水</button>
+    <button class="act-btn" style="background:#2563eb;width:100%;margin-top:8px;" onclick="closeSettings()">完成并关闭</button>
+  </div>
+</div>
+<script>
+  const round4 = (num) => Math.round((Number(num) + Number.EPSILON) * 10000) / 10000;
+  const STORAGE_KEY = 'boardgame_wallet_v1';
+
+  let state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {
+    currencies: [
+      { id: 'c1', name: '金币', rate: 1, initial: 1500 },
+      { id: 'c2', name: '钻石', rate: 100, initial: 5 }
+    ],
+    players: [
+      { id: 'bank', name: '🏦 银行', balances: { c1: 999999999, c2: 999999999 }, quickButtons: [-10, 10, 100, 500], isBank: true },
+      { id: 'p1', name: '玩家 1', balances: { c1: 1500, c2: 5 }, quickButtons: [-10, -1, 0.0001, 10, 50], isBank: false },
+      { id: 'p2', name: '玩家 2', balances: { c1: 1500, c2: 5 }, quickButtons: [-5, 5, 20, 100], isBank: false }
+    ],
+    transactions: []
+  };
+
+  let fromId = null, toId = null, mode = 'transfer', selCurrId = 'c1', tgtCurrId = 'c2';
+
+  function saveState() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    render();
+  }
+
+  function render() {
+    const grid = document.getElementById('playerGrid');
+    grid.innerHTML = '';
+    state.players.forEach(p => {
+      const div = document.createElement('div');
+      div.className = 'card' + (p.isBank ? ' bank' : '') + (fromId === p.id ? ' selected' : '');
+      div.onclick = () => selectPlayer(p.id);
+      let html = `<div class="p-name">${p.name}</div>`;
+      if (p.isBank) {
+        html += `<div style="font-size:13px;color:#92400e;">无限全币种资金</div>`;
+      } else {
+        state.currencies.forEach(c => {
+          html += `<div class="bal-line">${c.name}: <span class="bal-num">${p.balances[c.id] ?? 0}</span></div>`;
+        });
+      }
+      div.innerHTML = html;
+      grid.appendChild(div);
+    });
+
+    const banner = document.getElementById('banner');
+    if (fromId) {
+      const fp = state.players.find(p => p.id === fromId);
+      banner.innerText = `已选【${fp.name}】👉 点别人转账 | 再点自己兑换货币`;
+    } else {
+      banner.innerText = '💡 点别人转账；连续点同一个玩家 2 次可进行汇率兑换';
+    }
+
+    const txList = document.getElementById('txList');
+    txList.innerHTML = state.transactions.length === 0 ? '<div style="text-align:center;color:#9ca3af;margin-top:16px;">暂无交易记录</div>' : '';
+    state.transactions.forEach(tx => {
+      const row = document.createElement('div');
+      row.className = 'tx-row' + (tx.isUndone ? ' undone' : '');
+      row.innerHTML = `<span>${tx.desc}</span>${tx.isUndone ? '<span style="color:#dc2626;font-weight:bold;">已撤销</span>' : ''}`;
+      txList.appendChild(row);
+    });
+  }
+
+  function selectPlayer(id) {
+    if (!fromId) {
+      fromId = id;
+      render();
+    } else if (fromId === id) {
+      if (state.currencies.length < 2) {
+        alert('请先在设置中添加至少 2 种币种才能兑换');
+        fromId = null;
+        render();
+        return;
+      }
+      toId = id;
+      openActionModal('exchange');
+    } else {
+      toId = id;
+      openActionModal('transfer');
+    }
+  }
+
+  function openActionModal(initMode) {
+    selCurrId = state.currencies[0].id;
+    tgtCurrId = state.currencies.length > 1 ? state.currencies[1].id : selCurrId;
+    document.getElementById('amtInput').value = '';
+    document.getElementById('quickEditBox').style.display = 'none';
+    switchMode(initMode);
+    renderQuickBtns();
+    document.getElementById('actionModal').classList.add('show');
+  }
+
+  function closeActionModal() {
+    document.getElementById('actionModal').classList.remove('show');
+    fromId = null; toId = null;
+    render();
+  }
+
+  function switchMode(newMode) {
+    if (newMode === 'exchange' && state.currencies.length < 2) return alert('需要至少 2 种币种');
+    mode = newMode;
+    document.getElementById('tabTransfer').className = 'tab' + (mode === 'transfer' ? ' active' : '');
+    document.getElementById('tabExchange').className = 'tab' + (mode === 'exchange' ? ' active' : '');
+    document.getElementById('exchangeSection').style.display = mode === 'exchange' ? 'block' : 'none';
+    document.getElementById('fromCurrLabel').innerText = mode === 'exchange' ? '选择付出币种：' : '选择转账币种：';
+    const fp = state.players.find(p => p.id === fromId);
+    const tp = state.players.find(p => p.id === toId);
+    document.getElementById('modalTitle').innerText = fromId === toId ? `${fp.name} 内部货币兑换` : `${fp.name} ➔ ${tp.name}`;
+    document.getElementById('quickOwnerLabel').innerText = `${fp.name} 的专属快捷键：`;
+    renderChips();
+    updatePreview();
+  }
+
+  function renderChips() {
+    const fBox = document.getElementById('fromCurrChips');
+    const tBox = document.getElementById('toCurrChips');
+    fBox.innerHTML = ''; tBox.innerHTML = '';
+    state.currencies.forEach(c => {
+      const c1 = document.createElement('div');
+      c1.className = 'chip' + (selCurrId === c.id ? ' active' : '');
+      c1.innerText = `${c.name} (率:${c.rate})`;
+      c1.onclick = () => { selCurrId = c.id; renderChips(); updatePreview(); };
+      fBox.appendChild(c1);
+
+      const c2 = document.createElement('div');
+      c2.className = 'chip' + (tgtCurrId === c.id ? ' active' : '');
+      c2.innerText = `${c.name} (率:${c.rate})`;
+      c2.onclick = () => { tgtCurrId = c.id; renderChips(); updatePreview(); };
+      tBox.appendChild(c2);
+    });
+  }
+
+  function updatePreview() {
+    if (mode !== 'exchange') return;
+    const amt = parseFloat(document.getElementById('amtInput').value) || 0;
+    const fc = state.currencies.find(c => c.id === selCurrId);
+    const tc = state.currencies.find(c => c.id === tgtCurrId);
+    const res = amt > 0 ? round4((amt * fc.rate) / tc.rate) : 0;
+    document.getElementById('exchangePreview').innerText = `预计获得：${res} ${tc.name}`;
+  }
+
+  function renderQuickBtns() {
+    const fp = state.players.find(p => p.id === fromId);
+    const box = document.getElementById('quickBtnsContainer');
+    box.innerHTML = '';
+    (fp.quickButtons || [-10, 10, 50]).forEach(v => {
+      const b = document.createElement('button');
+      b.className = 'q-btn' + (v < 0 ? ' neg' : '');
+      b.innerText = v > 0 ? `+${v}` : v;
+      b.onclick = () => {
+        const cur = parseFloat(document.getElementById('amtInput').value) || 0;
+        const next = round4(Math.max(0, cur + v));
+        document.getElementById('amtInput').value = next === 0 ? '' : next;
+        updatePreview();
+      };
+      box.appendChild(b);
+    });
+    const clr = document.createElement('button');
+    clr.className = 'q-btn clear';
+    clr.innerText = '清零';
+    clr.onclick = () => { document.getElementById('amtInput').value = ''; updatePreview(); };
+    box.appendChild(clr);
+  }
+
+  function toggleQuickEdit() {
+    const box = document.getElementById('quickEditBox');
+    const fp = state.players.find(p => p.id === fromId);
+    if (box.style.display === 'none') {
+      document.getElementById('quickEditInput').value = (fp.quickButtons || []).join(', ');
+      box.style.display = 'flex';
+    } else {
+      box.style.display = 'none';
+    }
+  }
+
+  function savePlayerQuick() {
+    const str = document.getElementById('quickEditInput').value;
+    const parsed = str.split(',').map(s => round4(parseFloat(s.trim()))).filter(n => !isNaN(n) && n !== 0);
+    if (parsed.length === 0) return alert('请输入有效数字，用英文逗号隔开');
+    const fp = state.players.find(p => p.id === fromId);
+    fp.quickButtons = parsed;
+    document.getElementById('quickEditBox').style.display = 'none';
+    saveState();
+    renderQuickBtns();
+  }
+
+  function confirmAction() {
+    const amt = round4(parseFloat(document.getElementById('amtInput').value));
+    if (isNaN(amt) || amt < 0.0001) return alert('最小操作金额为 0.0001');
+    const fp = state.players.find(p => p.id === fromId);
+    const tp = state.players.find(p => p.id === toId);
+    const fc = state.currencies.find(c => c.id === selCurrId);
+    const tc = mode === 'exchange' ? state.currencies.find(c => c.id === tgtCurrId) : fc;
+    if (mode === 'exchange' && fc.id === tc.id) return alert('请选择两种不同的货币');
+    const recAmt = mode === 'exchange' ? round4((amt * fc.rate) / tc.rate) : amt;
+    if (recAmt < 0.0001) return alert('兑换后金额小于 0.0001');
+    if (!fp.isBank && (fp.balances[fc.id] || 0) < amt) return alert(`${fp.name} 的 ${fc.name} 余额不足`);
+
+    if (!fp.isBank) fp.balances[fc.id] = round4((fp.balances[fc.id] || 0) - amt);
+    if (!tp.isBank) tp.balances[tc.id] = round4((tp.balances[tc.id] || 0) + recAmt);
+
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const desc = mode === 'exchange'
+      ? `[${time}] 🔄 ${fp.name} 用 ${amt} ${fc.name} 兑换 ${recAmt} ${tc.name}`
+      : `[${time}] 💸 ${fp.name} ➔ ${tp.name} : ${amt} ${fc.name}`;
+
+    state.transactions.unshift({
+      id: Date.now(), desc, fromId: fp.id, toId: tp.id,
+      fromCurrId: fc.id, fromAmt: amt, toCurrId: tc.id, toAmt: recAmt, isUndone: false
+    });
+    closeActionModal();
+    saveState();
+  }
+
+  function undoTx() {
+    const tx = state.transactions.find(t => !t.isUndone);
+    if (!tx) return alert('没有可撤销的记录');
+    const fp = state.players.find(p => p.id === tx.fromId);
+    const tp = state.players.find(p => p.id === tx.toId);
+    if (fp && !fp.isBank) fp.balances[tx.fromCurrId] = round4((fp.balances[tx.fromCurrId] || 0) + tx.fromAmt);
+    if (tp && !tp.isBank) tp.balances[tx.toCurrId] = round4((tp.balances[tx.toCurrId] || 0) - tx.toAmt);
+    tx.isUndone = true;
+    saveState();
+  }
+
+  function openSettings() {
+    renderSettings();
+    document.getElementById('settingsModal').classList.add('show');
+  }
+  function closeSettings() {
+    document.getElementById('settingsModal').classList.remove('show');
+    saveState();
+  }
+
+  function renderSettings() {
+    const cList = document.getElementById('currSettingsList');
+    cList.innerHTML = '';
+    state.currencies.forEach(c => {
+      const row = document.createElement('div');
+      row.className = 'curr-item';
+      row.innerHTML = `
+        <strong style="flex:1;">${c.name}</strong>
+        <span style="font-size:12px;">汇率:</span>
+<script>
+  const round4 = n => Math.round((Number(n) + Number.EPSILON) * 10000) / 10000;
+  const KEY = 'bg_wallet_v1';
+  let state = JSON.parse(localStorage.getItem(KEY)) || {
+    currencies: [{ id: 'c1', name: '金币', rate: 1, initial: 1500 }, { id: 'c2', name: '钻石', rate: 100, initial: 5 }],
+    players: [
+      { id: 'bank', name: '🏦 银行', balances: { c1: 999999999, c2: 999999999 }, quickButtons: [-10, 10, 100, 500], isBank: true },
+      { id: 'p1', name: '玩家 1', balances: { c1: 1500, c2: 5 }, quickButtons: [-10, -1, 0.0001, 10, 50], isBank: false },
+      { id: 'p2', name: '玩家 2', balances: { c1: 1500, c2: 5 }, quickButtons: [-5, 5, 20, 100], isBank: false }
+    ],
+    transactions: []
+  };
+  let fromId = null, toId = null, mode = 'transfer', selCurrId = 'c1', tgtCurrId = 'c2';
+  const $ = id => document.getElementById(id);
+  const save = () => { localStorage.setItem(KEY, JSON.stringify(state)); render(); };
+
+  function render() {
+    $('playerGrid').innerHTML = state.players.map(p => {
+      const cls = 'card' + (p.isBank ? ' bank' : '') + (fromId === p.id ? ' selected' : '');
+      const body = p.isBank ? '<div style="font-size:13px;color:#92400e;">无限全币种资金</div>' :
+        state.currencies.map(c => `<div class="bal-line">${c.name}: <span class="bal-num">${p.balances[c.id] ?? 0}</span></div>`).join('');
+      return `<div class="${cls}" onclick="selectPlayer('${p.id}')"><div class="p-name">${p.name}</div>${body}</div>`;
+    }).join('');
+    $('banner').innerText = fromId ? `已选【${state.players.find(p => p.id === fromId).name}】👉 点别人转账 | 再点自己兑换` : '💡 点别人转账；连续点同一个玩家 2 次可兑换货币';
+    $('txList').innerHTML = state.transactions.length ? state.transactions.map(t =>
+      `<div class="tx-row${t.isUndone ? ' undone' : ''}"><span>${t.desc}</span>${t.isUndone ? '<span style="color:#dc2626;font-weight:bold;">已撤销</span>' : ''}</div>`
+    ).join('') : '<div style="text-align:center;color:#9ca3af;margin-top:16px;">暂无交易记录</div>';
+  }
+
+  function selectPlayer(id) {
+    if (!fromId) { fromId = id; render(); }
+    else if (fromId === id) {
+      if (state.currencies.length < 2) { fromId = null; render(); return alert('请先添加至少 2 种币种'); }
+      toId = id; openModal('exchange');
+    } else { toId = id; openModal('transfer'); }
+  }
+
+  function openModal(m) {
+    selCurrId = state.currencies[0].id;
+    tgtCurrId = state.currencies.length > 1 ? state.currencies[1].id : selCurrId;
+    $('amtInput').value = ''; $('quickEditBox').style.display = 'none';
+    switchMode(m); renderQuick(); $('actionModal').classList.add('show');
+  }
+  function closeActionModal() { $('actionModal').classList.remove('show'); fromId = toId = null; render(); }
+
+  function switchMode(m) {
+    if (m === 'exchange' && state.currencies.length < 2) return alert('需要至少 2 种币种');
+    mode = m;
+    $('tabTransfer').className = 'tab' + (m === 'transfer' ? ' active' : '');
+    $('tabExchange').className = 'tab' + (m === 'exchange' ? ' active' : '');
+    $('exchangeSection').style.display = m === 'exchange' ? 'block' : 'none';
+    $('fromCurrLabel').innerText = m === 'exchange' ? '选择付出币种：' : '选择转账币种：';
+    const fp = state.players.find(p => p.id === fromId), tp = state.players.find(p => p.id === toId);
+    $('modalTitle').innerText = fromId === toId ? `${fp.name} 内部货币兑换` : `${fp.name} ➔ ${tp.name}`;
+    $('quickOwnerLabel').innerText = `${fp.name} 的专属快捷键：`;
+    renderChips(); updatePreview();
+  }
+
+  function renderChips() {
+    $('fromCurrChips').innerHTML = state.currencies.map(c => `<div class="chip${selCurrId === c.id ? ' active' : ''}" onclick="selCurrId='${c.id}';renderChips();updatePreview();">${c.name} (率:${c.rate})</div>`).join('');
+    $('toCurrChips').innerHTML = state.currencies.map(c => `<div class="chip${tgtCurrId === c.id ? ' active' : ''}" onclick="tgtCurrId='${c.id}';renderChips();updatePreview();">${c.name} (率:${c.rate})</div>`).join('');
+  }
+
+  function updatePreview() {
+    if (mode !== 'exchange') return;
+    const amt = parseFloat($('amtInput').value) || 0;
+    const fc = state.currencies.find(c => c.id === selCurrId), tc = state.currencies.find(c => c.id === tgtCurrId);
+    $('exchangePreview').innerText = `预计获得：${amt > 0 ? round4((amt * fc.rate) / tc.rate) : 0} ${tc.name}`;
+  }
+
+  function renderQuick() {
+    const fp = state.players.find(p => p.id === fromId);
+    $('quickBtnsContainer').innerHTML = (fp.quickButtons || [-10, 10, 50]).map(v =>
+      `<button class="q-btn${v < 0 ? ' neg' : ''}" onclick="addAmt(${v})">${v > 0 ? '+' + v : v}</button>`
+    ).join('') + `<button class="q-btn clear" onclick="$('amtInput').value='';updatePreview();">清零</button>`;
+  }
+  function addAmt(v) {
+    const next = round4(Math.max(0, (parseFloat($('amtInput').value) || 0) + v));
+    $('amtInput').value = next === 0 ? '' : next; updatePreview();
+  }
+  function toggleQuickEdit() {
+    const box = $('quickEditBox'), fp = state.players.find(p => p.id === fromId);
+    box.style.display = box.style.display === 'none' ? ($('quickEditInput').value = (fp.quickButtons || []).join(', '), 'flex') : 'none';
+  }
+  function savePlayerQuick() {
+    const arr = $('quickEditInput').value.split(',').map(s => round4(parseFloat(s.trim()))).filter(n => !isNaN(n) && n !== 0);
+    if (!arr.length) return alert('请输入有效数字，用英文逗号隔开');
+    state.players.find(p => p.id === fromId).quickButtons = arr;
+    $('quickEditBox').style.display = 'none'; save(); renderQuick();
+  }
+
+  function confirmAction() {
+    const amt = round4(parseFloat($('amtInput').value));
+    if (isNaN(amt) || amt < 0.0001) return alert('最小操作金额为 0.0001');
+    const fp = state.players.find(p => p.id === fromId), tp = state.players.find(p => p.id === toId);
+    const fc = state.currencies.find(c => c.id === selCurrId), tc = mode === 'exchange' ? state.currencies.find(c => c.id === tgtCurrId) : fc;
+    if (mode === 'exchange' && fc.id === tc.id) return alert('请选择两种不同的货币');
+    const rec = mode === 'exchange' ? round4((amt * fc.rate) / tc.rate) : amt;
+    if (rec < 0.0001) return alert('兑换后金额小于 0.0001');
+    if (!fp.isBank && (fp.balances[fc.id] || 0) < amt) return alert(`${fp.name} 的 ${fc.name} 余额不足`);
+    if (!fp.isBank) fp.balances[fc.id] = round4((fp.balances[fc.id] || 0) - amt);
+    if (!tp.isBank) tp.balances[tc.id] = round4((tp.balances[tc.id] || 0) + rec);
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const desc = mode === 'exchange' ? `[${time}] 🔄 ${fp.name} 用 ${amt}${fc.name} 换 ${rec}${tc.name}` : `[${time}] 💸 ${fp.name} ➔ ${tp.name} : ${amt}${fc.name}`;
+    state.transactions.unshift({ id: Date.now(), desc, fromId: fp.id, toId: tp.id, fromCurrId: fc.id, fromAmt: amt, toCurrId: tc.id, toAmt: rec, isUndone: false });
+    closeActionModal(); save();
+  }
+
+  function undoTx() {
+    const tx = state.transactions.find(t => !t.isUndone);
+    if (!tx) return alert('没有可撤销的记录');
+    const fp = state.players.find(p => p.id === tx.fromId), tp = state.players.find(p => p.id === tx.toId);
+    if (fp && !fp.isBank) fp.balances[tx.fromCurrId] = round4((fp.balances[tx.fromCurrId] || 0) + tx.fromAmt);
+    if (tp && !tp.isBank) tp.balances[tx.toCurrId] = round4((tp.balances[tx.toCurrId] || 0) - tx.toAmt);
+    tx.isUndone = true; save();
+  }
+
+  function openSettings() { renderSettings(); $('settingsModal').classList.add('show'); }
+  function closeSettings() { $('settingsModal').classList.remove('show'); save(); }
+  function renderSettings() {
+    $('currSettingsList').innerHTML = state.currencies.map(c =>
+      `<div class="curr-item"><strong style="flex:1;">${c.name}</strong><span style="font-size:12px;">汇率:</span><input type="number" step="0.0001" value="${c.rate}" style="width:75px;padding:4px;border:1px solid #ccc;border-radius:4px;" onchange="updRate('${c.id}',this.value)"><button style="background:none;border:none;color:#dc2626;font-weight:bold;cursor:pointer;" onclick="delCurr('${c.id}')">删</button></div>`
+    ).join('');
+    $('playerManageList').innerHTML = state.players.filter(p => !p.isBank).map(p =>
+      `<div class="curr-item"><span style="flex:1;">${p.name}</span><button style="background:none;border:none;color:#dc2626;cursor:pointer;" onclick="delPlayer('${p.id}')">删除</button></div>`
+    ).join('');
+  }
+  function updRate(id, v) { const n = round4(parseFloat(v)); if (!isNaN(n) && n >= 0.0001) { state.currencies.find(c => c.id === id).rate = n; save(); } }
+  function addCurrency() {
+    const name = $('newCurrName').value.trim(), rate = round4(parseFloat($('newCurrRate').value)), init = round4(parseFloat($('newCurrInit').value) || 0);
+    if (!name || isNaN(rate) || rate < 0.0001) return alert('名称必填且汇率 >= 0.0001');
+    const id = 'c_' + Date.now();
+    state.currencies.push({ id, name, rate, initial: init });
+    state.players.forEach(p => p.balances[id] = p.isBank ? 999999999 : init);
+    $('newCurrName').value = ''; save(); renderSettings();
+  }
+  function delCurr(id) { if (state.currencies.length <= 1) return alert('至少保留 1 种币种'); state.currencies = state.currencies.filter(c => c.id !== id); save(); renderSettings(); }
+  function addPlayer() {
+    const name = $('newPlayerName').value.trim(); if (!name) return;
+    const balances = {}; state.currencies.forEach(c => balances[c.id] = c.initial);
+    state.players.push({ id: 'p_' + Date.now(), name, balances, quickButtons: [-10, -1, 0.0001, 10, 50], isBank: false });
+    $('newPlayerName').value = ''; save(); renderSettings();
+  }
+  function delPlayer(id) { state.players = state.players.filter(p => p.id !== id); save(); renderSettings(); }
+  function resetGame() {
+    if (!confirm('确定重置所有余额与流水？')) return;
+    state.players.forEach(p => { if (!p.isBank) state.currencies.forEach(c => p.balances[c.id] = c.initial); });
+    state.transactions = []; save(); renderSettings();
+  }
+  render();
+</script>
+</body>
+</html>
